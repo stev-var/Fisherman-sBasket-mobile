@@ -1,4 +1,6 @@
-import React, { createContext, useState, useContext, ReactNode } from 'react';
+import React, { createContext, useState, useContext, ReactNode } from "react";
+import { Platform } from "react-native";
+import Constants from "expo-constants";
 
 export interface User {
   name: string;
@@ -11,98 +13,176 @@ export interface User {
 
 interface AuthContextType {
   user: User | null;
-  checkEmailExists: (email: string) => boolean;
-  login: (email: string, password: string) => Promise<boolean>;
-  register: (name: string, email: string, phone: string, password: string) => Promise<boolean>;
-  logout: () => void;
+  checkEmailExists: (email: string) => Promise<boolean>;
+  login: (
+    email: string,
+    password: string
+  ) => Promise<{ success: boolean; message?: string }>;
+  register: (
+    name: string,
+    email: string,
+    phone: string,
+    password: string,
+    confirmPassword: string
+  ) => Promise<{ success: boolean; message?: string }>;
+  logout: () => Promise<{ success: boolean; message?: string }>;
   updateUser: (updatedFields: Partial<User>) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-interface DbUser {
-  name: string;
-  email: string;
-  phone: string;
-  password: string;
-  address?: string;
-  deliveryArea?: string;
-  deliverySubArea?: string;
-}
+const DEFAULT_API_BASE_URL = "http://localhost:5001/api/users";
+const EXPO_API_BASE_URL = (Constants.expoConfig?.extra as any)?.API_BASE_URL;
+const EMULATOR_API_BASE_URL =
+  Platform.OS === "android"
+    ? "http://10.0.2.2:5001/api/users"
+    : DEFAULT_API_BASE_URL;
+const API_BASE_URL = EXPO_API_BASE_URL || EMULATOR_API_BASE_URL;
 
-// Initial mock database of registered users for demonstration/testing
-const MOCK_USERS_DB: DbUser[] = [
-  {
-    name: 'Benny Joseph',
-    email: 'benny@example.com',
-    phone: '9845012345',
-    password: 'password123',
-    address: 'Kurisummoodu Junction, Ward 8',
-    deliveryArea: 'Kanjirappally',
-    deliverySubArea: 'Kurisummoodu Junction'
-  },
-  {
-    name: 'Stephin',
-    email: 'user@example.com',
-    phone: '9048667052',
-    password: 'password123',
-    address: 'Vazhoor Road, House 24B',
-    deliveryArea: 'Ponkunnam',
-    deliverySubArea: 'Vazhoor Road'
-  }
-];
-
-export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+export const AuthProvider: React.FC<{ children: ReactNode }> = ({
+  children,
+}) => {
   const [user, setUser] = useState<User | null>(null);
-  const [usersDb, setUsersDb] = useState<DbUser[]>(MOCK_USERS_DB);
+  const [token, setToken] = useState<string | null>(null);
 
-  const checkEmailExists = (email: string): boolean => {
-    return usersDb.some((u) => u.email.toLowerCase() === email.trim().toLowerCase());
-  };
-
-  const login = async (email: string, password: string): Promise<boolean> => {
-    // Simulate API delay
-    await new Promise((resolve) => setTimeout(resolve, 800));
-
-    const foundUser = usersDb.find(
-      (u) => u.email.toLowerCase() === email.trim().toLowerCase() && u.password === password
-    );
-
-    if (foundUser) {
-      setUser({
-        name: foundUser.name,
-        email: foundUser.email,
-        phone: foundUser.phone,
-        address: foundUser.address,
-        deliveryArea: foundUser.deliveryArea,
-        deliverySubArea: foundUser.deliverySubArea,
+  const checkEmailExists = async (email: string): Promise<boolean> => {
+    try {
+      const trimmedEmail = email.trim().toLowerCase();
+      const response = await fetch(`${API_BASE_URL}/auth/check-email`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: trimmedEmail }),
       });
-      return true;
+
+      const json = await response.json();
+      if (!response.ok) {
+        throw new Error(json?.message || "Unable to verify email");
+      }
+
+      return json?.data?.exists === true;
+    } catch (error) {
+      console.error("checkEmailExists error", error);
+      throw error;
     }
-    return false;
   };
 
-  const register = async (name: string, email: string, phone: string, password: string): Promise<boolean> => {
-    // Simulate API delay
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+  const login = async (
+    email: string,
+    password: string
+  ): Promise<{ success: boolean; message?: string }> => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+      });
 
-    // Double check email uniqueness
-    if (checkEmailExists(email)) {
-      return false;
+      const json = await response.json();
+      if (!response.ok || !json?.data?.user) {
+        const message = json?.message || "Login failed";
+        console.error("Login failed", message);
+        return { success: false, message };
+      }
+
+      const userData = json.data.user;
+      setUser({
+        name: userData.name,
+        email: userData.email,
+        phone: userData.phone,
+        address: userData.address,
+        deliveryArea: userData.deliveryArea,
+        deliverySubArea: userData.deliverySubArea,
+      });
+      setToken(json.data.token);
+      return { success: true };
+    } catch (error) {
+      console.error("login error", error);
+      return {
+        success: false,
+        message: error instanceof Error ? error.message : "Login network error",
+      };
     }
-
-    const newUser = { name, email: email.trim().toLowerCase(), phone, password };
-    
-    // Add to DB local memory
-    setUsersDb((prevDb) => [...prevDb, newUser]);
-    
-    // Set as current logged in user
-    setUser({ name, email, phone });
-    return true;
   };
 
-  const logout = () => {
-    setUser(null);
+  const register = async (
+    name: string,
+    email: string,
+    phone: string,
+    password: string,
+    confirmPassword: string
+  ): Promise<{ success: boolean; message?: string }> => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: name.trim(),
+          email: email.trim().toLowerCase(),
+          phone: phone.trim(),
+          password,
+          confirmPassword,
+        }),
+      });
+
+      const json = await response.json();
+      if (!response.ok || !json?.data?.user) {
+        const message = json?.message || "Registration failed";
+        console.error("Register failed", message);
+        return { success: false, message };
+      }
+
+      const userData = json.data.user;
+      setUser({
+        name: userData.name,
+        email: userData.email,
+        phone: userData.phone || phone.trim(),
+        address: userData.address,
+        deliveryArea: userData.deliveryArea,
+        deliverySubArea: userData.deliverySubArea,
+      });
+      setToken(json.data.token);
+      return { success: true };
+    } catch (error) {
+      console.error("register error", error);
+      return {
+        success: false,
+        message:
+          error instanceof Error ? error.message : "Registration network error",
+      };
+    }
+  };
+
+  const logout = async (): Promise<{ success: boolean; message?: string }> => {
+    try {
+      if (token) {
+        const response = await fetch(`${API_BASE_URL}/auth/logout`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+        });
+
+        const json = await response.json();
+        if (!response.ok) {
+          const message = json?.message || "Logout failed";
+          console.error("Logout failed", message);
+          return { success: false, message };
+        }
+      }
+
+      return { success: true };
+    } catch (error) {
+      console.error("logout error", error);
+      return {
+        success: false,
+        message:
+          error instanceof Error ? error.message : "Logout network error",
+      };
+    } finally {
+      setUser(null);
+      setToken(null);
+    }
   };
 
   const updateUser = (updatedFields: Partial<User>) => {
@@ -110,7 +190,16 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   return (
-    <AuthContext.Provider value={{ user, checkEmailExists, login, register, logout, updateUser }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        checkEmailExists,
+        login,
+        register,
+        logout,
+        updateUser,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
@@ -119,7 +208,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 export const useAuth = () => {
   const context = useContext(AuthContext);
   if (context === undefined) {
-    throw new Error('useAuth must be used within an AuthProvider');
+    throw new Error("useAuth must be used within an AuthProvider");
   }
   return context;
 };

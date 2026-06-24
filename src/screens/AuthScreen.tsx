@@ -1,145 +1,214 @@
-import React, { useState } from 'react';
-import { StyleSheet, Text, View, TextInput, TouchableOpacity, ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
-import { useAuth } from '../context/AuthContext';
-import { Mail, Lock, User, Phone, ArrowRight, ArrowLeft, X } from 'lucide-react-native';
+import React, { useState } from "react";
+import {
+  StyleSheet,
+  Text,
+  View,
+  TextInput,
+  TouchableOpacity,
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+} from "react-native";
+import { useAuth } from "../context/AuthContext";
+import {
+  Mail,
+  Lock,
+  User,
+  Phone,
+  ArrowRight,
+  ArrowLeft,
+  X,
+} from "lucide-react-native";
 
 interface AuthScreenProps {
   onDismiss: () => void;
   onSuccess: () => void;
 }
 
-type Step = 'email' | 'login' | 'register';
+type Step = "email" | "login" | "register";
 
-export const AuthScreen: React.FC<AuthScreenProps> = ({ onDismiss, onSuccess }) => {
+export const AuthScreen: React.FC<AuthScreenProps> = ({
+  onDismiss,
+  onSuccess,
+}) => {
   const { checkEmailExists, login, register } = useAuth();
-  
-  const [step, setStep] = useState<Step>('email');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  
+
+  const [step, setStep] = useState<Step>("email");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+
   // Registration fields
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+
   const [loading, setLoading] = useState(false);
 
-  const handleEmailSubmit = () => {
+  const handleEmailSubmit = async () => {
     const trimmedEmail = email.trim();
     if (!trimmedEmail) {
-      Alert.alert('Error', 'Please enter your email address.');
+      Alert.alert("Error", "Please enter your email address.");
       return;
     }
-    
+
     // Simple email regex
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(trimmedEmail)) {
-      Alert.alert('Error', 'Please enter a valid email address.');
+      Alert.alert("Error", "Please enter a valid email address.");
       return;
     }
 
     setLoading(true);
-    // Simulate check delay
-    setTimeout(() => {
+    try {
+      const exists = await checkEmailExists(trimmedEmail);
+      setStep(exists ? "login" : "register");
+    } catch (error) {
+      console.error("Email check failed", error);
+      Alert.alert("Error", "Unable to verify the email. Please try again.");
+    } finally {
       setLoading(false);
-      const exists = checkEmailExists(trimmedEmail);
-      if (exists) {
-        setStep('login');
-      } else {
-        setStep('register');
-      }
-    }, 500);
+    }
   };
 
   const handleLoginSubmit = async () => {
     if (!password) {
-      Alert.alert('Error', 'Please enter your password.');
+      Alert.alert("Error", "Please enter your password.");
       return;
     }
 
     setLoading(true);
     try {
-      const success = await login(email, password);
+      const result = await login(email.trim().toLowerCase(), password);
       setLoading(false);
-      if (success) {
+      if (result.success) {
         onSuccess();
       } else {
-        Alert.alert('Login Failed', 'Incorrect password. Please try again.');
+        Alert.alert(
+          "Login Failed",
+          result.message || "Incorrect password. Please try again."
+        );
       }
     } catch (err) {
       setLoading(false);
-      Alert.alert('Error', 'An error occurred during login.');
+      Alert.alert("Error", "An error occurred during login.");
     }
   };
 
   const handleRegisterSubmit = async () => {
-    if (!name.trim()) {
-      Alert.alert('Error', 'Please enter your name.');
+    if (!name.trim() || name.trim().length < 2) {
+      Alert.alert(
+        "Error",
+        "Please enter a valid name (at least 2 characters)."
+      );
       return;
     }
-    if (!phone.trim() || phone.length < 10) {
-      Alert.alert('Error', 'Please enter a valid 10-digit phone number.');
+    const rawPhone = phone.trim();
+    const normalizedPhone = rawPhone.replace(/[^0-9]/g, "");
+    if (
+      !rawPhone ||
+      normalizedPhone.length < 10 ||
+      !/^[0-9()+\s-]+$/.test(rawPhone)
+    ) {
+      Alert.alert(
+        "Error",
+        "Please enter a valid phone number. Include digits and optional +, spaces, or hyphens."
+      );
       return;
     }
-    if (password.length < 6) {
-      Alert.alert('Error', 'Password must be at least 6 characters long.');
+    if (password.length < 8) {
+      Alert.alert("Error", "Password must be at least 8 characters long.");
+      return;
+    }
+    if (
+      !/[A-Za-z]/.test(password) ||
+      !/\d/.test(password) ||
+      !/[@$!%*?&]/.test(password)
+    ) {
+      Alert.alert(
+        "Error",
+        "Password must contain letters, numbers, and a special character."
+      );
       return;
     }
     if (password !== confirmPassword) {
-      Alert.alert('Error', 'Passwords do not match.');
+      Alert.alert("Error", "Passwords do not match.");
       return;
     }
 
     setLoading(true);
     try {
-      const success = await register(name.trim(), email, phone.trim(), password);
+      const result = await register(
+        name.trim(),
+        email.trim().toLowerCase(),
+        phone.trim(),
+        password,
+        confirmPassword
+      );
       setLoading(false);
-      if (success) {
+      if (result.success) {
         onSuccess();
       } else {
-        Alert.alert('Error', 'Registration failed. Email might already be taken.');
+        Alert.alert(
+          "Error",
+          result.message || "Registration failed. Please try again."
+        );
       }
     } catch (err) {
       setLoading(false);
-      Alert.alert('Error', 'An error occurred during registration.');
+      Alert.alert("Error", "An error occurred during registration.");
     }
   };
 
   const handleBackToEmail = () => {
-    setPassword('');
-    setName('');
-    setPhone('');
-    setConfirmPassword('');
-    setStep('email');
+    setPassword("");
+    setName("");
+    setPhone("");
+    setConfirmPassword("");
+    setStep("email");
   };
 
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
       style={styles.container}
     >
       <View style={styles.card}>
         {/* Header Close button */}
         <View style={styles.header}>
-          {step !== 'email' ? (
-            <TouchableOpacity onPress={handleBackToEmail} style={styles.backBtn} activeOpacity={0.7}>
+          {step !== "email" ? (
+            <TouchableOpacity
+              onPress={handleBackToEmail}
+              style={styles.backBtn}
+              activeOpacity={0.7}
+            >
               <ArrowLeft size={20} color="#0f172a" />
               <Text style={styles.backText}>Back</Text>
             </TouchableOpacity>
           ) : (
             <View style={{ flex: 1 }} />
           )}
-          <TouchableOpacity onPress={onDismiss} style={styles.closeBtn} activeOpacity={0.7}>
+          <TouchableOpacity
+            onPress={onDismiss}
+            style={styles.closeBtn}
+            activeOpacity={0.7}
+          >
             <X size={20} color="#9ca3af" />
           </TouchableOpacity>
         </View>
 
-        <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+        >
           {/* Email Entry Step */}
-          {step === 'email' && (
+          {step === "email" && (
             <View style={styles.stepContainer}>
               <Text style={styles.title}>Let's get started</Text>
-              <Text style={styles.subtitle}>Enter your email to log in or create a new account.</Text>
+              <Text style={styles.subtitle}>
+                Enter your email to log in or create a new account.
+              </Text>
 
               <View style={styles.inputBox}>
                 <Mail size={18} color="#ff6b35" style={styles.inputIcon} />
@@ -154,8 +223,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onDismiss, onSuccess }) 
                 />
               </View>
 
-              <TouchableOpacity 
-                style={styles.submitBtn} 
+              <TouchableOpacity
+                style={styles.submitBtn}
                 onPress={handleEmailSubmit}
                 disabled={loading}
                 activeOpacity={0.8}
@@ -165,22 +234,29 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onDismiss, onSuccess }) 
                 ) : (
                   <>
                     <Text style={styles.submitBtnText}>Continue</Text>
-                    <ArrowRight size={18} color="#ffffff" style={{ marginLeft: 6 }} />
+                    <ArrowRight
+                      size={18}
+                      color="#ffffff"
+                      style={{ marginLeft: 6 }}
+                    />
                   </>
                 )}
               </TouchableOpacity>
-              
+
               <Text style={styles.infoNote}>
-                By continuing, you consent to coordinate orders via our delivery schedules.
+                By continuing, you consent to coordinate orders via our delivery
+                schedules.
               </Text>
             </View>
           )}
 
           {/* Login Step */}
-          {step === 'login' && (
+          {step === "login" && (
             <View style={styles.stepContainer}>
               <Text style={styles.title}>Welcome back!</Text>
-              <Text style={styles.subtitle}>Enter the password for *{email}* to access your basket.</Text>
+              <Text style={styles.subtitle}>
+                Enter the password for *{email}* to access your basket.
+              </Text>
 
               <View style={styles.inputBox}>
                 <Lock size={18} color="#ff6b35" style={styles.inputIcon} />
@@ -194,8 +270,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onDismiss, onSuccess }) 
                 />
               </View>
 
-              <TouchableOpacity 
-                style={styles.submitBtn} 
+              <TouchableOpacity
+                style={styles.submitBtn}
                 onPress={handleLoginSubmit}
                 disabled={loading}
                 activeOpacity={0.8}
@@ -207,17 +283,22 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onDismiss, onSuccess }) 
                 )}
               </TouchableOpacity>
 
-              <TouchableOpacity onPress={handleBackToEmail} style={styles.switchLink}>
+              <TouchableOpacity
+                onPress={handleBackToEmail}
+                style={styles.switchLink}
+              >
                 <Text style={styles.switchLinkText}>Use a different email</Text>
               </TouchableOpacity>
             </View>
           )}
 
           {/* Register Step */}
-          {step === 'register' && (
+          {step === "register" && (
             <View style={styles.stepContainer}>
               <Text style={styles.title}>Create Account</Text>
-              <Text style={styles.subtitle}>Let's set up a new profile for *{email}*</Text>
+              <Text style={styles.subtitle}>
+                Let's set up a new profile for *{email}*
+              </Text>
 
               {/* Full Name */}
               <View style={styles.inputBox}>
@@ -271,8 +352,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onDismiss, onSuccess }) 
                 />
               </View>
 
-              <TouchableOpacity 
-                style={styles.submitBtn} 
+              <TouchableOpacity
+                style={styles.submitBtn}
                 onPress={handleRegisterSubmit}
                 disabled={loading}
                 activeOpacity={0.8}
@@ -280,11 +361,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onDismiss, onSuccess }) 
                 {loading ? (
                   <ActivityIndicator color="#ffffff" size="small" />
                 ) : (
-                  <Text style={styles.submitBtnText}>Create Account & Add Item</Text>
+                  <Text style={styles.submitBtnText}>
+                    Create Account & Add Item
+                  </Text>
                 )}
               </TouchableOpacity>
 
-              <TouchableOpacity onPress={handleBackToEmail} style={styles.switchLink}>
+              <TouchableOpacity
+                onPress={handleBackToEmail}
+                style={styles.switchLink}
+              >
                 <Text style={styles.switchLinkText}>Use a different email</Text>
               </TouchableOpacity>
             </View>
@@ -298,32 +384,32 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onDismiss, onSuccess }) 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: 'rgba(22, 34, 47, 0.4)', // Overlay shade
-    justifyContent: 'flex-end',
+    backgroundColor: "rgba(22, 34, 47, 0.4)", // Overlay shade
+    justifyContent: "flex-end",
   },
   card: {
-    backgroundColor: '#ffffff',
+    backgroundColor: "#ffffff",
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    maxHeight: '90%',
+    maxHeight: "90%",
     paddingBottom: 30,
   },
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     paddingHorizontal: 20,
     paddingTop: 16,
     paddingBottom: 8,
   },
   backBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
   },
   backText: {
     fontSize: 14,
-    fontWeight: '700',
-    color: '#0f172a',
+    fontWeight: "700",
+    color: "#0f172a",
     marginLeft: 4,
   },
   closeBtn: {
@@ -334,27 +420,27 @@ const styles = StyleSheet.create({
     paddingTop: 8,
   },
   stepContainer: {
-    width: '100%',
+    width: "100%",
   },
   title: {
     fontSize: 24,
-    fontWeight: '800',
-    color: '#0f172a',
+    fontWeight: "800",
+    color: "#0f172a",
     marginBottom: 8,
   },
   subtitle: {
     fontSize: 13,
-    color: '#666666',
+    color: "#666666",
     lineHeight: 18,
     marginBottom: 24,
   },
   inputBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#fdfbf7',
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#fdfbf7",
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#f1ebd9',
+    borderColor: "#f1ebd9",
     height: 50,
     paddingHorizontal: 16,
     marginBottom: 16,
@@ -365,17 +451,17 @@ const styles = StyleSheet.create({
   input: {
     flex: 1,
     fontSize: 14,
-    color: '#0f172a',
-    height: '100%',
+    color: "#0f172a",
+    height: "100%",
   },
   submitBtn: {
-    backgroundColor: '#ff6b35',
+    backgroundColor: "#ff6b35",
     height: 50,
     borderRadius: 25,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#ff6b35',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#ff6b35",
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.2,
     shadowRadius: 6,
@@ -384,24 +470,24 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   submitBtnText: {
-    color: '#ffffff',
+    color: "#ffffff",
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   switchLink: {
-    alignItems: 'center',
+    alignItems: "center",
     paddingVertical: 10,
   },
   switchLinkText: {
     fontSize: 13,
-    color: '#ff6b35',
-    fontWeight: '700',
-    textDecorationLine: 'underline',
+    color: "#ff6b35",
+    fontWeight: "700",
+    textDecorationLine: "underline",
   },
   infoNote: {
     fontSize: 11,
-    color: '#9ca3af',
-    textAlign: 'center',
+    color: "#9ca3af",
+    textAlign: "center",
     lineHeight: 16,
     paddingHorizontal: 16,
     marginTop: 8,
